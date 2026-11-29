@@ -21,7 +21,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
-import { TOOLS, callTool, SERVER_INFO, EXCLUSION_END_SHORT } from './tools.js';
+import { TOOLS, callTool, SERVER_INFO, EXCLUSION_END_SHORT, CLASSIFY_PHOTOS } from './tools.js';
 // Growth funnel (2026-10-11): every tools/call that reaches the tools -> funnel_events step 'activate'.
 import * as funnel from './funnel.js';
 
@@ -280,7 +280,7 @@ const ferr = (res, status, id, code, message, data, extra) =>
 const FREE_INSTRUCTIONS = 'US import tariff data (free public endpoint, ' + FREE_PER_IP_DAY + ' tool calls per IP per day). '
   + 'Call lookup_hts_code first when you only have a product description, then calculate_tariff with the HTS code and an '
   + 'ISO-2 origin country for the full stacked rate (MFN + Section 301 + Section 232 + the 2026 Section 301 forced-labor layer), '
-  + 'or compare_origins to compare several origins; classify_product suggests HTS codes from a description or a product photo (a photo counts as 2 calls). Section 301 China exclusion end date: ' + EXCLUSION_END_SHORT + '. '
+  + 'or compare_origins to compare several origins; classify_product suggests HTS codes from ' + (CLASSIFY_PHOTOS ? 'a description or a product photo (a photo counts as 2 calls)' : 'a product description or invoice line') + '. Section 301 China exclusion end date: ' + EXCLUSION_END_SHORT + '. '
   + 'Figures are estimates. Unlimited use: run it locally with `npx -y tariffmonitor-mcp` (' + NPM_URL + ').';
 
 const freeServer = http.createServer(async (req, res) => {
