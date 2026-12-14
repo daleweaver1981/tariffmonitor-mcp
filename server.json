@@ -8,18 +8,22 @@
     "url": "https://github.com/daleweaver1981/tariffmonitor-mcp",
     "source": "github"
   },
-  "version": "1.6.7",
+  "version": "1.6.9",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "tariffmonitor-mcp",
-      "version": "1.6.7",
+      "version": "1.6.9",
       "transport": {
         "type": "stdio"
       }
     }
   ],
   "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://tariffmonitor.0xpi.com/mcp-free"
+    },
     {
       "type": "streamable-http",
       "url": "https://adcreator-ai.com/mcp-free"

@@ -69,14 +69,14 @@ unreachable or the code is not in the schedule, it says so instead of estimating
 A keyless public endpoint serves the same three tools over Streamable HTTP:
 
 ```
-https://adcreator-ai.com/mcp-free
+https://tariffmonitor.0xpi.com/mcp-free (also served at https://adcreator-ai.com/mcp-free)
 ```
 
 - No key, no signup. Limits: 25 tool calls per IP per day, and 500 per day across all users (reset 00:00 UTC). `initialize` and `tools/list` do not count.
 - Over the limit you get a JSON-RPC error (HTTP 429) that points to the npm package below, which has no limit because it runs on your machine.
 - Each call is logged (time, method, tool, status, user agent, client IP, and the client name the MCP client reports) to measure use and filter scanners. The log does not store tool arguments. Log lines are deleted after 365 days. Full details: [Privacy Policy](#privacy-policy).
 
-Claude Code: `claude mcp add --transport http tariffmonitor https://adcreator-ai.com/mcp-free`
+Claude Code: `claude mcp add --transport http tariffmonitor https://tariffmonitor.0xpi.com/mcp-free`
 
 ## Install (Claude Desktop)
 
