@@ -1,6 +1,6 @@
 {
   "name": "tariffmonitor",
-  "version": "1.6.7",
+  "version": "1.6.9",
   "description": "US import tariff lookup for Gemini CLI: look up HTS codes and estimate stacked US import duty (MFN, Section 301 and Section 232) by country of origin.",
   "mcpServers": {
     "tariffmonitor": {
