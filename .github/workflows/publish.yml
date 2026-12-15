@@ -1,0 +1,36 @@
+# Publishes to npm from a version tag, signed in by GitHub itself (npm trusted publishing), so no npm token is stored.
+# Running it by hand is a rehearsal: it installs, tests and packs, and publishes nothing.
+name: Publish to npm
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  id-token: write
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+      - name: Versions
+        run: node -v && npm -v
+      - run: npm ci
+      - run: npm test
+      - name: Tag, package.json and server.json name the same version
+        run: |
+          V=$(node -p "require('./package.json').version")
+          node -e "const s=require('./server.json'),v=process.argv[1];const all=[s.version,...(s.packages||[]).map(p=>p.version)].filter(Boolean);if(all.some(x=>x!==v)){console.error('server.json has',all,'package.json has',v);process.exit(1)}" "$V"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$V" ]; then echo "tag $GITHUB_REF_NAME is not v$V"; exit 1; fi
+      - name: Rehearse
+        if: github.ref_type != 'tag'
+        run: npm pack --dry-run
+      - name: Publish
+        if: github.ref_type == 'tag'
+        run: npm publish
