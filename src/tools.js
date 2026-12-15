@@ -14,6 +14,7 @@
 // on another host and is not ours to change for this, so both fallbacks below are client-side —
 // and each one STATES what it did. A silent substitution would be answering a different question.
 
+import { proposedNote } from './proposed301.js';
 import { toIso2 } from './countries.js';
 import { matchAlias } from './aliases.js';
 import { classifyProduct, defaultChat } from './classify.js';
@@ -451,6 +452,7 @@ export async function callTool(name, args = {}) {
       cliffLine,
       ...nov10Lines(d).map((n) => `\n${n}`),
       ...(dedupNotices(d.notices).map((n) => `\n${n}`)),
+      ...(proposedNote(country) ? [`\n${proposedNote(country)}`] : []), // 3 Dec 2026 proposals, never in the total
       `\n${exclusionNote(d)}`,
       dollarLines,
       explainBlock,
