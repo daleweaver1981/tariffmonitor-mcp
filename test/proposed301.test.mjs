@@ -9,3 +9,8 @@ test('figures match the notices', () => {
   assert.match(proposedNote('VN'), /up to 35% on goods of Vietnam/); assert.doesNotMatch(proposedNote('VN'), /or up to/); assert.match(proposedNote('KR'), /up to 15%.*or up to 25%/);
 });
 test('calculate_tariff prints the note', () => assert.match(readFileSync(new URL('../src/tools.js', import.meta.url), 'utf8'), /proposedNote\(country\)/));
+
+test('the note stops calling January dates upcoming once they have passed', () => {
+  assert.match(proposedNote('VN', '2026-12-20'), /comments are due 5 Jan 2027/);
+  assert.doesNotMatch(proposedNote('VN', '2027-02-01'), /are due|hearings begin/);
+});

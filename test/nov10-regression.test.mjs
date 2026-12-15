@@ -8,6 +8,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
+// GitHub's runners cannot reach the LAN engine these rows are checked against; they are checked on our own server.
+const skip = process.env.GITHUB_ACTIONS && !process.env.TEM_API ? 'needs the LAN engine' : false;
 const API = process.env.TEM_API || 'http://10.0.0.105:3000/api/tem';
 const F = JSON.parse(fs.readFileSync(new URL('./nov10-regression.json', import.meta.url), 'utf8'));
 // USTR moved both cliffs to 10 Jan 2027 on 9 Nov 2026 (FR Docs. 2026-22925 exclusions, 2026-22867 maritime).
@@ -37,7 +39,7 @@ test('fixture has the 206 page rows and 20 controls', () => {
   assert.equal(F.controls.length, 20);
 });
 
-test('exclusion rows: exclusion rate through 9 Jan 2027 (still on 10 Nov 2026), List duty from 10 Jan 2027, cited to note 20 and FR Doc. 2026-22925', async () => {
+test('exclusion rows: exclusion rate through 9 Jan 2027 (still on 10 Nov 2026), List duty from 10 Jan 2027, cited to note 20 and FR Doc. 2026-22925', { skip }, async () => {
   const rows = F.rows.filter((r) => r.kind === 'exclusion');
   const fails = [];
   for (const r of rows) {
@@ -72,7 +74,7 @@ test('exclusion rows: exclusion rate through 9 Jan 2027 (still on 10 Nov 2026), 
   assert.deepEqual(fails, []);
 });
 
-test('maritime rows: not charged on 10 Nov 2026, +100% from 10 Jan 2027; chassis "up to", cranes exact with 9903.92.10', async () => {
+test('maritime rows: not charged on 10 Nov 2026, +100% from 10 Jan 2027; chassis "up to", cranes exact with 9903.92.10', { skip }, async () => {
   const fails = [];
   for (const r of F.rows.filter((x) => x.kind === 'maritime')) {
     const c = code(r.hts);
@@ -94,7 +96,7 @@ test('maritime rows: not charged on 10 Nov 2026, +100% from 10 Jan 2027; chassis
   assert.deepEqual(fails, []);
 });
 
-test('20 control codes do not change on 10 Jan 2027', async () => {
+test('20 control codes do not change on 10 Jan 2027', { skip }, async () => {
   const fails = [];
   for (const k of F.controls) {
     const [b, a] = [await rate(k.hts, k.country, BEFORE), await rate(k.hts, k.country, AFTER)];
@@ -108,7 +110,7 @@ test('20 control codes do not change on 10 Jan 2027', async () => {
   assert.deepEqual(fails, []);
 });
 
-test('query date validation', async () => {
+test('query date validation', { skip }, async () => {
   const r = await fetch(`${API}/rate?hts=6404112030&country=CN&as_of=11/10/2026`);
   assert.equal(r.status, 400);
 });

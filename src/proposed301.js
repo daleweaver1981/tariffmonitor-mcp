@@ -11,11 +11,12 @@ const P = {
 };
 const EU = new Set('AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE'.split(' '));
 export const proposedFor = (iso2) => P[EU.has(iso2) ? 'EU' : iso2] || null;
-export function proposedNote(iso2) {
+export function proposedNote(iso2, today = new Date().toISOString().slice(0, 10)) {
   const p = proposedFor(String(iso2 || '').toUpperCase());
   if (!p) return '';
   const [name, doc, rate, net, alt] = p;
   return `Proposed, not included in the total above: on 3 Dec 2026 USTR proposed considering an additional Section 301 duty (structural excess capacity) of up to ${rate}% on goods of ${name}, ${net}`
     + (alt ? `, or up to ${alt}% if it finds talks or commitments unsatisfactory` : '') + (iso2 === 'CN' ? '; up to 10% on goods in its Annex A' : '') + `, with listed exemptions (FR Doc. ${doc}). `
-    + 'Written comments are due 5 Jan 2027 and hearings begin 25 Jan 2027. Check for a final notice before relying on either outcome.';
+    + (today < '2027-01-26' ? 'Written comments are due 5 Jan 2027 and hearings begin 25 Jan 2027. ' : 'Comments were due 5 Jan 2027 and hearings were set to begin 25 Jan 2027, so this may have changed since. ')
+    + 'Check for a final notice before relying on either outcome.';
 }
