@@ -1,8 +1,9 @@
 # Publishes to npm from a version tag, signed in by GitHub itself (npm trusted publishing), so no npm token is stored.
-# Running it by hand is a rehearsal: it installs, tests and packs, and publishes nothing.
+# A push to main is a rehearsal: it installs, tests and packs, and publishes nothing.
 name: Publish to npm
 on:
   push:
+    branches: [main]
     tags: ['v*']
   workflow_dispatch:
 permissions:
