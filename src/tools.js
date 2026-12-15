@@ -526,3 +526,6 @@ export async function callTool(name, args = {}) {
 
   return { content: [{ type: 'text', text: `Unknown tool: ${name}` }], isError: true };
 }
+
+// Hosted endpoint only (TM_BRAIN_URL set): what classify_product does when it answers from customs rulings.
+export const RULINGS_DESC = 'Suggest up to 3 US HTS-10 codes for a product from a description or an invoice line, based on how US Customs classified similar goods. It searches about 15,800 product descriptions taken from US Customs and Border Protection rulings, ranks the codes those rulings assigned, and checks each one against our current HTS data. Each candidate has the HTS description from our data, the similar ruled product it rests on, a confidence label (high, medium or low: how strongly the similar rulings agree) and, when you pass origin_country, the stacked duty from the same logic as calculate_tariff (MFN + Section 301 + Section 232 + the 2026 forced-labor layer). Say what the product is, its material and its use for the best match. Suggestions only, not a ruling: confirm in the official schedule (https://hts.usitc.gov/). Your text is processed on our own server.';

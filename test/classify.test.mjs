@@ -72,7 +72,7 @@ test('unparsable model output falls back to text-match rank, all low, and says s
   const r = await classifyProduct({ description: "men's cotton knit t-shirt" }, deps('I cannot do JSON'));
   assert.ok(!r.isError);
   assert.ok(r.structuredContent.candidates.every((c) => c.confidence === 'low'));
-  assert.match(text(r), /no usable pick/);
+  assert.match(text(r), /only the closest text matches/);
   assert.equal(r.structuredContent.candidates[0].hts10, '6109100012');
 });
 

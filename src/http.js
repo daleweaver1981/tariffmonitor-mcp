@@ -21,7 +21,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
-import { TOOLS, callTool, SERVER_INFO, EXCLUSION_END_SHORT, CLASSIFY_PHOTOS } from './tools.js';
+import { TOOLS, callTool, SERVER_INFO, EXCLUSION_END_SHORT, CLASSIFY_PHOTOS, RULINGS_DESC } from './tools.js';
 // Growth funnel (2026-10-11): every tools/call that reaches the tools -> funnel_events step 'activate'.
 import * as funnel from './funnel.js';
 
@@ -38,6 +38,7 @@ import * as funnel from './funnel.js';
   } catch { /* no .env is a normal state: the server then fails closed, which is intended */ }
 })();
 
+if (process.env.TM_BRAIN_URL && !CLASSIFY_PHOTOS) TOOLS.find((t) => t.name === 'classify_product').description = RULINGS_DESC;
 const PORT = Number(process.env.PORT || 8791);
 const HOST = process.env.HOST || '127.0.0.1';
 const PROTOCOL_VERSION = '2026-07-28';

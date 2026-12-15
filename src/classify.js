@@ -11,6 +11,7 @@
 //   3. a self-hosted model picks and ranks among those candidates and must quote their description.
 //      Any code that is not in the retrieved set is rejected here, in code.
 //   4. duty for an optional origin comes from the existing rate logic (fetchRate), passed in as a dependency.
+import { brainUrl, classifyFromRulings } from './brain.js';
 import { toIso2 } from './countries.js';
 import dns from 'node:dns';
 import https from 'node:https';
@@ -358,19 +359,24 @@ export async function classifyProduct(args, deps) {
       if (!photo.product && !photo.search_terms.length && !text) throw new ClassifyError('Nothing identifiable was read from the photo. Send a clearer photo or a description.');
     }
     const terms = photo ? [photo.product, photo.kind, photo.material, ...photo.search_terms].filter(Boolean) : [];
-    const cands = await retrieveCandidates(terms, text, deps.search);
+    let picks; let rejected = 0; let fallback = false; let precedent = false;
+    if (brainUrl() && text && !photo) {
+      // Never drop to the language model here: it takes minutes, and every client gives up first.
+      try { picks = await classifyFromRulings(text, deps.search, 3, retrieveCandidates); } catch { throw new ClassifyError('The ruling search is unreachable right now. Retry in a minute, or use lookup_hts_code.', { retryable: true }); }
+      precedent = !!(picks && picks.length);
+    }
+    const cands = precedent ? picks : await retrieveCandidates(terms, text, deps.search);
     if (!cands.length) {
       return { content: [{ type: 'text', text: 'No HTS codes in our data matched that product. Try a plainer description (what it is and what it is made of), or use lookup_hts_code with a single keyword.' }] };
     }
-    let picks; let rejected = 0; let fallback = false;
-    const raw = await deps.chat({ model: CFG().pickModel, prompt: pickPrompt(text, photo, cands), numPredict: 900 });
+    const raw = precedent || (brainUrl() && !photo) ? '' : await deps.chat({ model: CFG().pickModel, prompt: pickPrompt(text, photo, cands), numPredict: 900 });
     const parsed = parseModelJson(raw);
     if (parsed) ({ picks, rejected } = validatePicks(parsed, cands, [text, photo && photo.product, photo && photo.kind, photo && photo.material, photo && photo.use, photo && photo.printed_text].filter(Boolean).join(' '), photo ? 'medium' : 'high'));
     if (!picks || !picks.length) {
       // Model output unreadable or every code rejected: fall back to the text-match rank and say so.
       fallback = true;
       picks = cands.slice(0, 3).map((c, i) => ({ code: c.code, full: c.full, quote: null, confidence: 'low',
-        reason: 'Ranked by word match to your description only; the model did not give a usable pick.' + (i === 0 ? '' : '') }));
+        reason: 'Ranked by word match to your description only.' }));
     }
     const duty = [];
     if (origin) {
@@ -399,12 +405,13 @@ export async function classifyProduct(args, deps) {
       else if (d) lines.push(`   Duty for ${origin}: not available (${d.error}). Try calculate_tariff.`);
     });
     if (!origin) lines.push('', 'Pass origin_country (ISO-2, e.g. CN, VN) to include the stacked duty for each candidate.');
+    if (precedent && text.split(/\s+/).length <= 6) lines.push('', 'Short description: add the material, how it is made and what it is used for, and run this again for a closer match.');
     if (rejected) lines.push('', `${rejected} model suggestion${rejected > 1 ? 's were' : ' was'} dropped because the code is not in our HTS data.`);
-    if (fallback) lines.push('', 'Note: the ranking model gave no usable pick, so these are the closest text matches in our HTS data, all marked low confidence.');
+    if (fallback) lines.push('', 'Note: these are only the closest text matches in our HTS data, all marked low confidence.');
     lines.push('', 'Confirm the code in the official schedule (https://hts.usitc.gov/); the right line often depends on material, construction and use details the input may not show.');
     return {
       content: [{ type: 'text', text: lines.join('\n') }],
-      structuredContent: { origin, source: photo ? 'photo' : 'text', candidates: picks.map((p) => ({ hts10: p.code, description: p.full, reason: p.reason,
+      structuredContent: { origin, source: photo ? 'photo' : 'text', method: precedent ? 'customs_rulings' : fallback ? 'word_match' : 'model', candidates: picks.map((p) => ({ hts10: p.code, description: p.full, reason: p.reason,
         quote: p.quote, confidence: p.confidence, duty: duty.find((x) => x.code === p.code) || null })), rejected_not_in_data: rejected },
     };
   } catch (e) {
