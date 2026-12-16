@@ -1,5 +1,7 @@
 # tariffmonitor-mcp
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-daleweaver1981-tariffmonitor-mcp-932a0efc/badge.svg)](https://www.tensorblock.co/mcp/servers/github-daleweaver1981-tariffmonitor-mcp-932a0efc)
+
 [![daleweaver1981/tariffmonitor-mcp MCP server](https://glama.ai/mcp/servers/daleweaver1981/tariffmonitor-mcp/badges/score.svg)](https://glama.ai/mcp/servers/daleweaver1981/tariffmonitor-mcp)
 
 **tariffmonitor-mcp is US import tariff lookup software by 0xpi for AI agents and developers: an MCP server that looks up 19,856 HTS codes and estimates stacked US import duty rates (MFN, Section 301 and Section 232) by country of origin. Free and open source, with a free hosted endpoint.** It is not an electricity or energy tariff tool. Made by [0xpi](https://0xpi.com/about); 0xpi is not affiliated with Pi Network, any cryptocurrency or blockchain project.
