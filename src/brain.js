@@ -10,7 +10,7 @@ export const brainUrl = () => (process.env.TM_BRAIN_URL || '').replace(/\/+$/, '
 export async function recall(text, timeoutMs = 6000) {
   const r = await fetch(`${brainUrl()}/recall`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ task: 'hts', q: text, k: 15 }), signal: AbortSignal.timeout(timeoutMs) });
   if (!r.ok) throw new Error('memory ' + r.status);
-  return (await r.json()).examples || [];
+  const j = await r.json(); return Object.assign(j.examples || [], { headings: Array.isArray(j.headings) ? j.headings : [] });
 }
 
 export function votesOf(examples) {
@@ -54,17 +54,35 @@ export function wordingFit(qw, pool) {
   return new Map(docs.map(([code, d]) => [code, [...qw].reduce((a, w) => a + (d.has(w) ? val(w) : 0), 0) / tot - Math.min(0.15, Math.max(0, d.size - 8) * 0.01)]));
 }
 
-export async function classifyFromRulings(text, search, take = 3, byWords = null) {
-  const votes = votesOf(await recall(text));
+// "Brussels sprouts, packed in 1 lb bags" is sprouts, not bags: how goods are packed must not outvote what they are. The packing
+// clause is set aside when the product is named before it; a description that starts with the container is left alone.
+const BOX = '(?:bags?|box(?:es)?|cartons?|cases?|crates?|pouch(?:es)?|sacks?|jars?|bottles?|cans?|tins?|tubs?|trays?|drums?|packs?|packets?|packages?|packaging|containers?|sachets?|wrappers?|pallets?|clamshells?|blister packs?|polybags?)';
+const PACKED = new RegExp(`[,;]?\\s*\\b(?:(?:individually |retail |vacuum )?(?:packed|packaged|put up|bagged|boxed|shipped|sold|supplied|imported)\\s+(?:in|into|inside|as)\\s+(?:[\\w.\\-/%]+\\s+){0,6}?${BOX}|in\\s+(?:an?\\s+)?\\d[\\w.\\-/]*\\s*(?:-?\\s*(?:lbs?|pounds?|oz|ounces?|kgs?|g|grams?|ml|l|lit(?:er|re)s?|gallons?|count|ct|pieces?|pack)\\b\\.?)?\\s*(?:[a-z]+\\s+){0,2}?${BOX})\\b(?:\\s+(?:of|with)\\s+\\d+)?(?:\\s+(?:each|apiece))?`, 'gi');
+export function withoutPacking(text) {
+  let cut = false;
+  const out = text.replace(PACKED, (m, at) => { if (!/[a-z]{3,}/i.test(text.slice(0, at))) return m; cut = true; return ' '; }).replace(/\s*\bfor (?:retail|wholesale)(?: sale)?\b/gi, (m) => (cut ? '' : m)).replace(/\s+([,;.])/g, '$1').replace(/\s{2,}/g, ' ').trim();
+  return out.split(/[^a-z]+/i).some((w) => w.length > 2) ? out : text;
+}
+
+const NAMED = Number(process.env.TM_NAMED || 3);
+export async function classifyFromRulings(said, search, take = 3, byWords = null) {
+  const text = withoutPacking(said);
+  const mem = await recall(text); const votes = votesOf(mem);
+  // Headings whose own wording in the schedule names the product. They lead on short everyday names, where rulings say little.
+  const named = text.split(/\s+/).length <= 6 ? (mem.headings || []).filter((h) => /^\d{4}$/.test(h.heading)).slice(0, 4) : [];
   const best = votes.reduce((m, v) => Math.max(m, share(votes, v.code, 6)), 0); const n = text.split(/\s+/).length;
   // Clear precedent on a full description wins; the everyday name leads on a short phrase or where rulings disagree.
   const lead = n <= 6 || (n <= 12 && best < 0.5) ? everyday(text) : null; const qw = words(text);
-  if (!votes.length && !lead) return null;
+  if (!votes.length && !lead && !named.length) return null;
   const pool = new Map();
   if (lead) await Promise.all(lead.slice(0, 4).map(async (p) => {
     const r = await search(p); for (const x of (r && r.ok && r.results) || []) if (String(x.hts10).startsWith(p) && /^\d{10}$/.test(String(x.hts10))) pool.set(String(x.hts10), String(x.full_description || (x.description_path || []).join(' > ')).replace(/<[^>]+>/g, ''));
   }));
   const short = n <= 6;
+  await Promise.all(named.flatMap((h) => [...new Set([h.heading, String(h.code).slice(0, 8)])]).map(async (p) => {
+    const r = await search(p); for (const x of (r && r.ok && r.results) || []) if (String(x.hts10).startsWith(p) && /^\d{10}$/.test(String(x.hts10))) pool.set(String(x.hts10), String(x.full_description || (x.description_path || []).join(' > ')).replace(/<[^>]+>/g, ''));
+  }));
+  const says = (code) => { const h = named.find((x) => code.startsWith(x.heading)); return h ? NAMED * h.share + (String(h.code).length > 4 && code.startsWith(String(h.code)) ? 0.4 : 0) + 0.5 : 0; };
   if (short && byWords) for (const c of await byWords([], text, search)) pool.set(c.code, c.full);
   await Promise.all([...new Set(votes.map((v) => v.code.slice(0, 8)))].slice(0, 12).map(async (p) => {
     for (const pre of [p, p.slice(0, 6)]) {
@@ -75,7 +93,7 @@ export async function classifyFromRulings(text, search, take = 3, byWords = null
   }));
   const fit = short ? wordingFit(qw, pool) : null;
   const ranked = [...pool].map(([code, full]) => ({ code, full, s6: share(votes, code, 6), fit: fit ? fit.get(code) : 0,
-    s: (fit ? 3.5 * fit.get(code) - (/(^|> )parts?\b/i.test(full) ? 0.5 : 0) : 0) + share(votes, code, 4) + 0.5 * share(votes, code, 6) + 0.3 * share(votes, code, 8) + 0.6 * share(votes, code, 10) - (materialConflict(text, full) ? (lead ? 3 : 0.6) : 0) - (genderConflict(text, full) ? (lead ? 3 : 0.6) : 0)
+    s: says(code) + (fit ? 3.5 * fit.get(code) - (/(^|> )parts?\b/i.test(full) ? 0.5 : 0) : 0) + share(votes, code, 4) + 0.5 * share(votes, code, 6) + 0.3 * share(votes, code, 8) + 0.6 * share(votes, code, 10) - (materialConflict(text, full) ? (lead ? 3 : 0.6) : 0) - (genderConflict(text, full) ? (lead ? 3 : 0.6) : 0)
       + (lead ? (code.startsWith(lead[0]) ? 4 : lead.some((p) => code.startsWith(p)) ? 3 : 0) + [...words(full)].filter((w) => qw.has(w)).length * 0.3 - (/(^|> )parts?\b/i.test(full) ? 1 : 0) : 0) }))
     .sort((a, b) => b.s - a.s || (a.code < b.code ? -1 : 1));
   // One suggestion per 8-digit line: the duty rate is set at 8 digits, so siblings would repeat the same answer.
@@ -86,6 +104,8 @@ export async function classifyFromRulings(text, search, take = 3, byWords = null
     const near = votes.filter((v) => v.code.slice(0, 6) === c.code.slice(0, 6)).sort((a, b) => b.w - a.w)[0];
     const what = near ? near.q.replace(/^What is the HTS US Code for (an? |the )?/i, '').replace(/\?$/, '').slice(0, 200) : '';
     if (led) return { code: c.code, full: c.full, quote: null, confidence: materialConflict(text, c.full) || genderConflict(text, c.full) ? 'low' : 'medium', reason: `The everyday name of this product maps to heading ${c.code.slice(0, 4)}; check that the line's wording fits your item.` };
+    const own = named.find((h) => c.code.startsWith(h.heading));
+    if (short && own && own.says && own.share >= 0.2 && c.s6 < 0.5) return { code: c.code, full: c.full, quote: null, confidence: own.share >= 0.6 && !materialConflict(text, c.full) && !genderConflict(text, c.full) ? 'medium' : 'low', reason: `The schedule's own wording under heading ${own.heading} fits this product: "${own.says}".` };
     if (short && c.fit >= 0.6 && c.s6 < 0.5) return { code: c.code, full: c.full, quote: null, confidence: 'medium', reason: 'The schedule line itself names this product.' };
     const lv = level(c.s6); const bad = materialConflict(text, c.full) || genderConflict(text, c.full);
     return { code: c.code, full: c.full, quote: null, confidence: bad ? 'low' : short && c.fit < 0.5 ? 'low' : short && lv === 'high' ? 'medium' : lv,
