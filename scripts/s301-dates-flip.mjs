@@ -77,8 +77,38 @@ export function applyDoc(dates, codes, doc, text, today) {
   return { changed: true, kind, summary };
 }
 
+// 2026-12-25: early warning. A notice is on public inspection up to a few days before it is published (the 9 Nov 2026
+// extension was), and the loop below reads published documents only. This raises one CEO due item per filed document and
+// never changes a date. Repeat check for a past day: --pi-date=2026-11-09 (prints only).
+export async function checkPublicInspection({ piDate = "", dry = false } = {}) {
+  const q = piDate ? `.json?per_page=1000&conditions[available_on]=${piDate}` : "/current.json";
+  const r = await fetch(`https://www.federalregister.gov/api/v1/public-inspection-documents${q}`, { headers: UA });
+  if (!r.ok) throw new Error(`public inspection API HTTP ${r.status}`);
+  const all = (await r.json()).results || [];
+  const hits = all.filter((d) => classify(d));
+  console.log(`public inspection${piDate ? " " + piDate : ""}: ${all.length} documents, ${hits.length} on the Section 301 China dates`);
+  for (const d of hits) {
+    const line = `FR Doc. ${d.document_number} "${String(d.title).slice(0, 180)}", publication ${d.publication_date || "date not set"}, ${d.html_url}`;
+    console.log(" - " + line);
+    if (dry || piDate) continue;
+    const DUE = "/root/youtube-pipeline/data/ceo-due.json";
+    if (fs.existsSync(DUE) && fs.readFileSync(DUE, "utf8").includes(`TARIFF PUBLIC INSPECTION ${d.document_number}:`)) continue;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "_tmp-claude-s301pi-"));
+    try {
+      fs.writeFileSync(path.join(dir, "due.txt"), `filed but not yet published. Read it, then check the engine dates (VM100 data/tem/s301-cn-dates-2026.json), the tariff page and the MCP wording: ${line}`);
+      console.log(sh("node", ["/root/youtube-pipeline/_ceo-due-add.js", `TARIFF PUBLIC INSPECTION ${d.document_number}:`, path.join(dir, "due.txt")]).trim());
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }
+  return hits;
+}
+
 async function main() {
   const argv = process.argv.slice(2);
+  const piDate = (argv.find((a) => a.startsWith("--pi-date=")) || "").slice(10);
+  if (piDate) { await checkPublicInspection({ piDate }); return; }
+  if (!argv.some((a) => a.startsWith("--doc="))) {
+    try { await checkPublicInspection({ dry: argv.includes("--dry-run") }); } catch (e) { console.error("public inspection check failed:", e.message); process.exitCode = 2; }
+  }
   const dry = argv.includes('--dry-run');
   const one = (argv.find((a) => a.startsWith('--doc=')) || '').slice(6);
   const days = Number((argv.find((a) => a.startsWith('--days=')) || '--days=3').split('=')[1]);
