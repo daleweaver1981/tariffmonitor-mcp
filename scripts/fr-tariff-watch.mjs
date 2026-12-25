@@ -26,6 +26,8 @@ const queries = [
   '&conditions[agencies][]=trade-representative-office-of-united-states',
   '&conditions[type][]=PRESDOCU&conditions[term]=' + encodeURIComponent('"Harmonized Tariff Schedule"'),
   '&conditions[agencies][]=u-s-customs-and-border-protection&conditions[term]=' + encodeURIComponent('"chapter 99"'),
+  // Any agency: Commerce/BIS published the polysilicon headings (FR Doc. 2026-24712, 7 Dec 2026) and the three searches above missed it.
+  '&conditions[term]=' + encodeURIComponent('"chapter 99" "Harmonized Tariff Schedule"'),
 ];
 const docs = new Map();
 for (const q of queries) {
