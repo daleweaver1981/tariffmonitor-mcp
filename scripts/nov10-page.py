@@ -12,6 +12,10 @@ Builds https://adcreator-ai.com/tariffs/november-10-2026 from primary sources pl
   3. Engine (https://adcreator-ai.com/api/tem/rate, country CN, as_of=2026-11-09): since 4 Nov 2026 the engine itself applies
      the exclusions by statistical number and the maritime headings by date, so every figure on the page is the engine's own
      answer (before = rate on 9 Nov with the exclusion; after = its cliff_total_rate / the rate on the maritime start date).
+If USITC does not serve chapter 99 (HTTP 403 since Dec 2026), the page is rebuilt from the last chapter 99 text that was
+really read (saved rows + ch99_read_at), with fresh engine rates and a fresh Federal Register check, and shows BOTH dates.
+Never stamp a new date on chapter 99 text that was not read. This fallback stops on 10 Jan 2027, when the headings change.
+A failed Federal Register check aborts: "we found no notice" may only be printed after a check that worked.
 Run daily from scripts/fr-tariff-watch.mjs (cron 11:50Z) and on its own: python3 scripts/nov10-page.py [--deploy] [--out DIR]
 No speculation: the page states what the notices say; where chapter 99 does not settle how two duties combine,
 the page says so and labels the figure "up to".
@@ -74,6 +78,24 @@ def chapter99_text():
         open(os.path.join(d, 'c.pdf'), 'wb').write(pdf)
         subprocess.run(['pdftotext', '-layout', os.path.join(d, 'c.pdf'), os.path.join(d, 'c.txt')], check=True)
         return open(os.path.join(d, 'c.txt'), encoding='utf-8', errors='replace').read()
+
+FALLBACK_UNTIL = datetime.date(2027, 1, 10)
+def saved_chapter99():
+    """Last chapter 99 content really read from USITC, rebuilt from the saved page data: (revision, entries, read_at, entry count)."""
+    p = os.path.join(ROOT, 'data', 'nov10', 'tariffs-november-10-2026.json')
+    if not os.path.exists(p): fail('USITC refused chapter 99 and there is no saved copy to fall back on.')
+    if datetime.date.today() >= FALLBACK_UNTIL: fail('USITC still refuses chapter 99 and the saved copy describes dates that ended on 9 Jan 2027. A person must rewrite or retire the page.')
+    d = json.load(open(p)); out = []
+    for r in d['rows']:
+        if r['kind'] != 'exclusion': continue
+        m = re.match(r'U\.S\. note 20(\(vvv\)\((?:i|ii|iii|iv)\)|\(www\)) item \((\d+)\)', r['source_note'])
+        h = re.search(r'9903\.88\.(?:01|02|03|15)', r['program'])
+        if not m or not h: fail('Saved page row for %s cannot be read back.' % r['hts'])
+        sub = 'www' if m.group(1) == '(www)' else 'vvv' + m.group(1)[5:]
+        out.append({'sub': sub, 'n': int(m.group(2)), 'excluded_from': h.group(0), 'codes': [r['hts']], 'description': '' if r['whole_number'] else r['description']})
+    n = len({(o['sub'], o['n']) for o in out})
+    if n != 178 or d.get('exclusion_entries') != 178: fail('Saved page data holds %d exclusion entries, expected 178.' % n)
+    return d['source_revision'], out, d.get('ch99_read_at') or d['built_at'], 178
 
 def heading_text(L, code):
     for i, s in enumerate(L):
@@ -233,14 +255,22 @@ def fr_updates():
          '&conditions[publication_date][gte]=2026-10-20&fields[]=document_number&fields[]=title&fields[]=publication_date&fields[]=html_url')
     pi = 'https://www.federalregister.gov/api/v1/public-inspection-documents/current.json'
     docs = []
-    try: docs += json.loads(get(q)).get('results', [])
-    except Exception as e: print('FR API error', e)
-    try:
-        for r in json.loads(get(pi)).get('results', []):
-            ag = ' '.join((a.get('name') or '') if isinstance(a, dict) else str(a) for a in r.get('agencies', []))
-            if 'Trade Representative' in ag:
-                docs.append({'document_number': r.get('document_number'), 'title': r.get('title') or '', 'publication_date': r.get('publication_date') or '(public inspection)', 'html_url': r.get('html_url') or r.get('pdf_url'), 'public_inspection': True})
-    except Exception as e: print('FR public inspection error', e)
+    def fr_json(url, what):
+        err = None
+        for i in range(3):
+            try:
+                j = json.loads(get(url))
+                if not isinstance(j.get('results'), list): raise ValueError('no results list')
+                return j
+            except Exception as e: err = e; time.sleep(5 * (i + 1))
+        fail('Federal Register %s could not be read (%s), so the page cannot say whether a new notice exists.' % (what, err))
+    j = fr_json(q, 'document search')
+    if not j['results']: fail('Federal Register document search returned an empty list; USTR notices since 20 Oct 2026 are known to exist.')
+    docs += j['results']
+    for r in fr_json(pi, 'public inspection list')['results']:
+        ag = ' '.join((a.get('name') or '') if isinstance(a, dict) else str(a) for a in r.get('agencies', []))
+        if 'Trade Representative' in ag:
+            docs.append({'document_number': r.get('document_number'), 'title': r.get('title') or '', 'publication_date': r.get('publication_date') or '(public inspection)', 'html_url': r.get('html_url') or r.get('pdf_url'), 'public_inspection': True})
     for d in docs:
         if d['document_number'] in KNOWN_FR: continue
         t = d['title']
@@ -256,7 +286,9 @@ def esc(s): return html.escape(str(s), quote=True)
 
 def pct(v): return ('%.2f' % v).rstrip('0').rstrip('.') + '%'
 
-def render(rows, rev, updates, built):
+def render(rows, rev, updates, built, ch99_read_at):
+    ch99_day = ch99_read_at[:10]
+    ch99_stale = ch99_read_at != built
     today = datetime.date.fromisoformat(built[:10])
     passed = today >= datetime.date(2026, 11, 10)
     n_ex_codes = len({r['hts'] for r in rows if r['kind'] == 'exclusion'})
@@ -299,7 +331,7 @@ def render(rows, rev, updates, built):
          'about': ['Section 301 tariffs on China', 'Harmonized Tariff Schedule of the United States', 'Section 301 product exclusions'],
          'citation': [{'@type': 'CreativeWork', 'name': v[0], 'url': v[1]} for v in s.values()]},
         {'@type': 'Dataset', '@id': URL + '#dataset', 'name': 'HTS codes whose US duty rises from 10 January 2027 (products of China)', 'description': 'Statistical reporting numbers named in the 178 Section 301 China product exclusions, extended through 9 Jan 2027 by FR Doc. 2026-22925 (HTSUS ch. 99 U.S. note 20(vvv) and 20(www)), and the lines covered by headings 9903.91.12 and 9903.91.14 from 10 Jan 2027 under FR Doc. 2026-22867, with stacked-rate estimates from the Tariff Exposure Monitor engine. Estimates, not legal advice.',
-         'url': URL, 'dateModified': built[:10], 'temporalCoverage': '2027-01-10/..', 'creator': {'@type': 'Organization', 'name': '0xpi', 'url': 'https://0xpi.com'},
+         'url': URL, 'dateModified': ch99_day, 'temporalCoverage': '2027-01-10/..', 'creator': {'@type': 'Organization', 'name': '0xpi', 'url': 'https://0xpi.com'},
          'isBasedOn': [s['ch99'][1], s['excl_ext'][1], s['mar_ext'][1], s['excl'][1], s['mar_action'][1], s['mar_susp'][1]], 'isAccessibleForFree': True,
          'distribution': [{'@type': 'DataDownload', 'encodingFormat': 'application/json', 'contentUrl': 'https://adcreator-ai.com/public/data/tariffs-november-10-2026.json'}]},
         {'@type': 'BreadcrumbList', 'itemListElement': [{'@type': 'ListItem', 'position': 1, 'name': 'Tariff calculator', 'item': 'https://adcreator-ai.com/tariffs/calculator'},
@@ -381,10 +413,10 @@ footer{{border-top:1px solid var(--line);margin-top:48px;padding-top:18px}}
 <li><strong>Maritime duties (chassis, cranes):</strong> on 26 October 2026 USTR proposed suspending them for two more months and took comments until 30 October ({a('mar_rfc')}). The final notice ({a('mar_ext')}) suspends them through 11:59 p.m. Eastern Time on 9 January 2027.</li>
 <li><strong>Product exclusions:</strong> USTR has extended them several times. The extension before this one was announced on 26 November 2025, three days before the earlier end date, and published in the Federal Register on 1 December 2025 ({a('excl')}). This one was filed on 9 November 2026, the last day. That is history, not a forecast.</li>
 </ul>
-<p>This page checks the Federal Register every day. If a new notice appears, it is shown at the top of this page the same day.</p>
+<p>Federal Register last checked: {esc(built[:16].replace('T', ' '))} UTC. The check is scheduled daily, and a new notice it finds is shown at the top of this page.</p>
 
 <h2>Search the affected HTS codes</h2>
-<p class="muted">Products of China only. "Now (to 9 Jan 2027)" for an exclusion row is the estimated rate when the exclusion is claimed (heading 9903.88.69 or 9903.88.70). Many exclusions cover only goods matching a written description, not every product under the number; those rows are tagged. Rates are stacked estimates from our engine (MFN + Section 301 + Section 232 + the 2026 Section 301 forced-labor duty); built {esc(built)} from {esc(rev)}.</p>
+<p class="muted">Products of China only. "Now (to 9 Jan 2027)" for an exclusion row is the estimated rate when the exclusion is claimed (heading 9903.88.69 or 9903.88.70). Many exclusions cover only goods matching a written description, not every product under the number; those rows are tagged. Rates are stacked estimates from our engine (MFN + Section 301 + Section 232 + the 2026 Section 301 forced-labor duty); rates computed {esc(built[:10])}. The list of codes comes from HTSUS chapter 99, {esc(rev)}, last read {esc(ch99_day)}{'. We could not get a newer copy from USITC at this check, so look at the <a href="https://hts.usitc.gov/" rel="noopener">HTSUS</a> for a newer revision' if ch99_stale else ''}.</p>
 <label for="q" class="muted">Filter by HTS number or product word</label>
 <input type="search" id="q" placeholder="e.g. 8716, pump, 3926.90" autocomplete="off">
 <p class="muted" id="cnt"></p>
@@ -407,7 +439,7 @@ footer{{border-top:1px solid var(--line);margin-top:48px;padding-top:18px}}
 
 <h2>Primary sources</h2>
 <ul>{''.join('<li><a href="%s" rel="noopener">%s</a></li>' % (esc(v[1]), esc(v[0])) for v in s.values())}</ul>
-<footer><p class="muted">Built by 0xpi from the Federal Register and the USITC chapter 99 text. Last checked {esc(built)}. Not legal advice. <a href="https://0xpi.com/about">About 0xpi</a></p></footer>
+<footer><p class="muted">Built by 0xpi from the Federal Register and the USITC chapter 99 text. Federal Register checked {esc(built[:10])}; chapter 99 last read {esc(ch99_day)}. Not legal advice. <a href="https://0xpi.com/about">About 0xpi</a></p></footer>
 </main>
 <script>
 (function(){{var q=document.getElementById('q'),rows=[].slice.call(document.querySelectorAll('#t tr')),c=document.getElementById('cnt');
@@ -421,24 +453,29 @@ q.addEventListener('input',f);var p=new URLSearchParams(location.search).get('q'
 
 def main():
     built = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
-    L = chapter99_text().split('\n')
-    rev = verify_headings(L)
-    excl = parse_exclusions(L)
+    try: text = chapter99_text()
+    except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+        text = None; print('USITC chapter 99 not served (%s): using the last copy really read' % e)
+    if text is None:
+        rev, excl, ch99_read_at, n_entries = saved_chapter99()
+    else:
+        L = text.split('\n')
+        rev = verify_headings(L); excl = parse_exclusions(L); ch99_read_at = built; n_entries = len(excl)
     rows = build_rows(excl)
     updates = fr_updates()
     os.makedirs(OUT, exist_ok=True)
-    data = {'built_at': built, 'source_revision': rev, 'page': URL, 'exclusion_entries': len(excl), 'fr_updates': updates,
+    data = {'built_at': built, 'source_revision': rev, 'ch99_read_at': ch99_read_at, 'fr_checked_at': built, 'page': URL, 'exclusion_entries': n_entries, 'fr_updates': updates,
             'sources': {k: {'name': v[0], 'url': v[1]} for k, v in SRC.items()},
             'notes': 'Products of China. Every rate is the Tariff Exposure Monitor engine answer (as_of 2026-11-09 and its cliff / maritime start-date rate). Chassis rows (9903.91.12) are an upper bound ("up to") because chapter 99 does not state how that heading combines with List 3; crane rows (9903.91.14) are exact because U.S. note 31(l)(i) stacks them on 9903.92.10.',
             'rows': rows}
-    page = render(rows, rev, updates, built)
+    page = render(rows, rev, updates, built, ch99_read_at)
     hp, jp = os.path.join(OUT, 'tariffs-november-10-2026.html'), os.path.join(OUT, 'tariffs-november-10-2026.json')
     open(hp, 'w').write(page); json.dump(data, open(jp, 'w'), indent=1)
     sig = hashlib.sha256(json.dumps([rows, updates, rev], sort_keys=True).encode()).hexdigest()
     st = json.load(open(STATE)) if os.path.exists(STATE) else {}
     new_upd = [u for u in updates if u['document_number'] not in st.get('updates_seen', [])]
-    print('rows %d (%d exclusion entries), statuses %s, fr updates %d (new %d), %s' % (len(rows), len(excl),
-          {k: sum(1 for r in rows if r['status'] == k) for k in {r['status'] for r in rows}}, len(updates), len(new_upd), rev))
+    print('rows %d (%d exclusion entries), statuses %s, fr updates %d (new %d), %s' % (len(rows), n_entries,
+          {k: sum(1 for r in rows if r['status'] == k) for k in {r['status'] for r in rows}}, len(updates), len(new_upd), rev + ', chapter 99 read ' + ch99_read_at))
     if new_upd:
         due('TARIFF NOV10 NOTICE %s:' % built[:10], 'New USTR Federal Register notice(s) touching the 10 Nov 2026 page: ' + ' | '.join('%s FR Doc. %s "%s" %s' % (u['date'], u['document_number'], u['title'][:160], u['url']) for u in new_upd)
             + '. The page already shows them at the top; rewrite the affected rows/text in scripts/nov10-page.py (KNOWN_FR + wording) and redeploy.')
