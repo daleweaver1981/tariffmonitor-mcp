@@ -278,6 +278,8 @@ function nov10Lines(d) {
   return out;
 }
 // The engine notices repeat the exclusion and proposed-extension facts that nov10Lines() states first; drop the repeats.
+// A duty charged per watt or per kilogram (Section 232 polysilicon) cannot be added into a percent: say so beside the total.
+const specificNote = (d) => (d.specific_duty_not_included ? ` plus ${d.specific_duty_not_included.text} (not included in the percent)` : '');
 const dedupNotices = (ns) => (ns || []).filter((n) => !/^(Depends on a proposed, not final, notice|Section 301 exclusion (applied|may apply|ended))/.test(n));
 const KNOWN_ARGS = {
   lookup_hts_code: ['query', 'q', 'product', 'keyword'],
@@ -448,7 +450,7 @@ export async function callTool(name, args = {}) {
       '',
       'Rate stack:',
       layers,
-      `Total rate for entries on ${d.as_of}${qd.date ? '' : ' (today, US Eastern)'}: ${upTo(d.rate_qualifier)}${d.total_rate.toFixed(2)}%`,
+      `Total rate for entries on ${d.as_of}${qd.date ? '' : ' (today, US Eastern)'}: ${upTo(d.rate_qualifier)}${d.total_rate.toFixed(2)}%${specificNote(d)}`,
       cliffLine,
       ...nov10Lines(d).map((n) => `\n${n}`),
       ...(dedupNotices(d.notices).map((n) => `\n${n}`)),
@@ -504,7 +506,7 @@ export async function callTool(name, args = {}) {
       const cliff = !exclusionsEnded(d) && Number(d.cliff_total_rate) > Number(d.total_rate)
         ? ` -> ${d.cliff_rate_qualifier === 'up_to' ? 'up to ' : ''}${Number(d.cliff_total_rate).toFixed(2)}% from ${d.cliff_date}` : '';
       const usd = vol > 0 ? ` | est. duty $${Math.round(d.total_rate / 100 * vol).toLocaleString()}/yr` : '';
-      return `${c}: ${d.rate_qualifier === 'up_to' ? 'up to ' : ''}${Number(d.total_rate).toFixed(2)}%${cliff}${usd}\n    MFN base ${Number(d.base_rate).toFixed(2)}%${layers ? '; ' + layers : ''}`;
+      return `${c}: ${d.rate_qualifier === 'up_to' ? 'up to ' : ''}${Number(d.total_rate).toFixed(2)}%${specificNote(d)}${cliff}${usd}\n    MFN base ${Number(d.base_rate).toFixed(2)}%${layers ? '; ' + layers : ''}`;
     });
     const failed = results.filter((x) => !(x.r.d && x.r.d.ok)).map((x) => x.c);
     const notices = [...new Set(okRows.flatMap(({ r }) => [...nov10Lines(r.d), ...dedupNotices(r.d.notices)]))];
